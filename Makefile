@@ -42,6 +42,10 @@ test-parameters:
 		iverilog -g2012 -s tb_opengpu_parameterized -Ptb_opengpu_parameterized.LANES=$lanes -o build/opengpu_parameterized_tb $(RTL_SOURCES) tb/tb_opengpu_parameterized.sv; \
 		vvp build/opengpu_parameterized_tb; \
 	done
+	@set -e; for lanes in 1 2 3 4 8 16; do \
+		iverilog -g2012 -s tb_opengpu_mmio_lane_select -Ptb_opengpu_mmio_lane_select.LANES=$$lanes -o build/opengpu_mmio_lane_select_tb $(RTL_SOURCES) tb/tb_opengpu_mmio_lane_select.sv; \
+		vvp build/opengpu_mmio_lane_select_tb; \
+	done
 
 test-synth:
 	yosys -Q -p "read_verilog -sv $(RTL_SOURCES); hierarchy -check -top opengpu_mmio; synth -top opengpu_mmio -noabc; check"

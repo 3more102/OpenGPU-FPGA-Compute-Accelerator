@@ -29,6 +29,9 @@ module opengpu_mmio #(
     // 0x24 EXEC_MASK, 0x28 RETIRE_INFO (R), 0x2C RETIRE_DATA (R selected lane),
     // 0x30 REG_RDATA (R selected register), 0x34 PC (R),
     // 0x38 CYCLE_COUNT (R), 0x3C RETIRED_COUNT (R), 0x40 BRANCH_TAKEN_COUNT (R).
+    // The host always encodes a four-bit lane ID, even when the
+    // implemented lane index is narrower. Check it before truncation.
+    wire [3:0] requested_lane = req_wdata[3:0];
     logic start_pulse;
     logic host_we;
     logic program_we;
@@ -154,8 +157,8 @@ module opengpu_mmio #(
                             end
                         end
                         8'h18: begin
-                            if (req_wdata[LANE_W-1:0] < LANES) begin
-                                selected_lane <= req_wdata[LANE_W-1:0];
+                            if (requested_lane < LANES) begin
+                                selected_lane <= requested_lane[LANE_W-1:0];
                                 selected_rd <= req_wdata[7:4];
                             end else begin
                                 rsp_error <= 1'b1;
@@ -178,9 +181,9 @@ module opengpu_mmio #(
                             else
                                 rsp_error <= 1'b1;
                         end
-                        8'h44: begin // MEM_SELECT: lane low bits, word address bits [8 +: MEM_ADDR_BITS]
-                            if (program_write_ready && (req_wdata[LANE_W-1:0] < LANES)) begin
-                                host_mem_lane_reg <= req_wdata[LANE_W-1:0];
+                        8'h44: begin // MEM_SELECT: lane[3:0], word address bits [8 +: MEM_ADDR_BITS]
+                            if (program_write_ready && (requested_lane < LANES)) begin
+                                host_mem_lane_reg <= requested_lane[LANE_W-1:0];
                                 host_mem_addr_reg <= req_wdata[8 +: MEM_ADDR_BITS];
                             end else rsp_error <= 1'b1;
                         end

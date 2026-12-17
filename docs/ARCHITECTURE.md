@@ -33,7 +33,7 @@ All addresses are byte addresses and must be word-aligned. The bus accepts a req
 | 0x0C | R/W | PROGRAM_ADDR |
 | 0x10 | R/W | PROGRAM_DATA |
 | 0x14 | W/R | PROGRAM_CMD: write bit 0 to commit PROGRAM_DATA at PROGRAM_ADDR |
-| 0x18 | R/W | REG_SELECT: lane index in low bits, register index in bits 7:4 |
+| 0x18 | R/W | REG_SELECT: lane index in bits 3:0, register index in bits 7:4 |
 | 0x1C | R/W | REG_WDATA |
 | 0x20 | W/R | REG_CMD: write bit 0 to commit REG_WDATA to the selected lane/register |
 | 0x24 | R/W | EXEC_MASK |
@@ -41,7 +41,7 @@ All addresses are byte addresses and must be word-aligned. The bus accepts a req
 | 0x2C | R | RETIRE_DATA for the selected lane |
 | 0x30 | R | REG_RDATA for the selected lane/register |
 | 0x34 | R | Current program counter |\n| 0x38 | R | Cycles spent in RUN and DRAIN |\n| 0x3C | R | Instructions retired in the latest run |\n| 0x40 | R | Uniform taken branches in the latest run |
-| 0x44 | R/W | MEM_SELECT: lane + word address |
+| 0x44 | R/W | MEM_SELECT: lane in bits 3:0, word address starting at bit 8 |
 | 0x48 | R/W | MEM_WDATA |
 | 0x4C | W/R | MEM_CMD: 1=read, 2=write |
 | 0x50 | R | MEM_RDATA: latest selected lane read |
@@ -54,6 +54,10 @@ The assembler supports register ALU operations, signed-immediate ALU operations,
 - Tool: tools/opengpu_asm.py
 - Build image: make assemble-demo, which writes build/demo.hex
 - Disassemble an image: python tools/opengpu_asm.py build/demo.hex --disassemble
+
+For both selectors the four-bit lane field is fixed across lane counts. A lane
+code at or above `LANES` returns `rsp_error` without changing the existing lane,
+register, or scratchpad word selection.
 
 To load a kernel, write PROGRAM_LENGTH, then for each instruction write PROGRAM_ADDR, PROGRAM_DATA, and PROGRAM_CMD=1. Preload lane registers with REG_SELECT, REG_WDATA, and REG_CMD=1. Configure EXEC_MASK, write CONTROL=1, poll STATUS, and inspect REG_RDATA.
 
