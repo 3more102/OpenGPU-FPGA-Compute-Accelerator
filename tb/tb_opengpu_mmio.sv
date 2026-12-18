@@ -67,6 +67,46 @@ module tb_opengpu_mmio;
         end
     endtask
 
+    // The first START reply is consumed on the very edge that the second
+    // request is accepted. At that edge the core has not yet reported RUN.
+    task automatic launch_pair(input bit wr, input logic [7:0] addr,
+                               input logic [31:0] value, input bit expected_error,
+                               output logic [31:0] data);
+        @(negedge clk);
+        req_valid = 1'b1;
+        req_write = 1'b1;
+        req_addr = 8'h00;
+        req_wdata = 32'd1;
+        rsp_ready = 1'b1;
+        @(posedge clk);
+        #1;
+        if (!rsp_valid || rsp_error) $fatal(1, "Initial START was not accepted");
+        @(negedge clk);
+        if (!req_ready) $fatal(1, "MMIO did not accept a replacement request");
+        req_write = wr;
+        req_addr = addr;
+        req_wdata = value;
+        @(posedge clk);
+        #1;
+        if (!rsp_valid || rsp_error !== expected_error)
+            $fatal(1, "Launch-cycle request addr=%h error=%b expected=%b",
+                   addr, rsp_error, expected_error);
+        data = rsp_rdata;
+        @(negedge clk);
+        req_valid = 1'b0;
+        @(negedge clk);
+        rsp_ready = 1'b0;
+
+        status = '0;
+        timeout_count = 0;
+        while (!status[1] && !status[2] && timeout_count < 100) begin
+            bus_read(8'h04, status);
+            timeout_count++;
+        end
+        if (status[2] || !status[1])
+            $fatal(1, "Launch-cycle test kernel failed to finish");
+    endtask
+
     initial begin
         repeat (2) @(negedge clk);
         rst_n = 1'b1;
@@ -159,6 +199,26 @@ module tb_opengpu_mmio;
             bus_read(8'h30, read_value);
             if (read_value != 3)
                 $fatal(1, "Loop result lane %0d r5=%0d expected=3", lane, read_value);
+        end
+
+        // Relaunch from DONE, so launch must also clear stale DONE visibility.
+        // Keep each case independently runnable as a baseline negative control.
+        if (!$test$plusargs("ONLY_CONFIG") && !$test$plusargs("ONLY_START")) begin
+            launch_pair(1'b0, 8'h04, 32'd0, 1'b0, read_value);
+            if (read_value[3:0] !== 4'b0001)
+                $fatal(1, "Immediate STATUS should report only busy, got %h", read_value);
+        end
+        if (!$test$plusargs("ONLY_STATUS") && !$test$plusargs("ONLY_START")) begin
+            launch_pair(1'b1, 8'h08, 32'd1, 1'b1, read_value);
+            bus_read(8'h08, read_value);
+            if (read_value != 6)
+                $fatal(1, "Rejected launch-cycle write changed program length");
+        end
+        if (!$test$plusargs("ONLY_STATUS") && !$test$plusargs("ONLY_CONFIG")) begin
+            launch_pair(1'b1, 8'h00, 32'd1, 1'b1, read_value);
+            bus_read(8'h3C, read_value);
+            if (read_value != 12)
+                $fatal(1, "Expected one completed loop after duplicate START");
         end
 
         // Misaligned accesses must return an error response.

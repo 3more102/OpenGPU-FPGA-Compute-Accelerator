@@ -60,6 +60,11 @@ module opengpu_mmio #(
     logic [31:0] retired_count;
     logic [31:0] branch_taken_count;
 
+    // START is registered here and consumed by the core on the next edge.
+    // Treat that pending cycle as busy for both command admission and STATUS.
+    wire launch_busy = busy || start_pulse;
+    wire config_ready = program_write_ready && !start_pulse;
+
     assign req_ready = !rsp_valid || rsp_ready;
 
     opengpu_top #(
@@ -121,33 +126,33 @@ module opengpu_mmio #(
                     case (req_addr)
                         8'h00: begin
                             if (req_wdata[0]) begin
-                                if (busy || fault)
+                                if (launch_busy || fault)
                                     rsp_error <= 1'b1;
                                 else
                                     start_pulse <= 1'b1;
                             end
                         end
                         8'h08: begin
-                            if (program_write_ready)
+                            if (config_ready)
                                 program_length_reg <= req_wdata[ADDR_W:0];
                             else
                                 rsp_error <= 1'b1;
                         end
                         8'h0C: begin
-                            if (program_write_ready)
+                            if (config_ready)
                                 program_addr_reg <= req_wdata[ADDR_W-1:0];
                             else
                                 rsp_error <= 1'b1;
                         end
                         8'h10: begin
-                            if (program_write_ready)
+                            if (config_ready)
                                 program_wdata_reg <= req_wdata;
                             else
                                 rsp_error <= 1'b1;
                         end
                         8'h14: begin
                             if (req_wdata[0]) begin
-                                if (program_write_ready)
+                                if (config_ready)
                                     program_we <= 1'b1;
                                 else
                                     rsp_error <= 1'b1;
@@ -166,31 +171,31 @@ module opengpu_mmio #(
                         end
                         8'h20: begin
                             if (req_wdata[0]) begin
-                                if (program_write_ready)
+                                if (config_ready)
                                     host_we <= 1'b1;
                                 else
                                     rsp_error <= 1'b1;
                             end
                         end
                         8'h24: begin
-                            if (program_write_ready)
+                            if (config_ready)
                                 exec_mask_reg <= req_wdata[LANES-1:0];
                             else
                                 rsp_error <= 1'b1;
                         end
                         8'h44: begin // MEM_SELECT: lane low bits, word address bits [8 +: MEM_ADDR_BITS]
-                            if (program_write_ready && (req_wdata[LANE_W-1:0] < LANES)) begin
+                            if (config_ready && (req_wdata[LANE_W-1:0] < LANES)) begin
                                 host_mem_lane_reg <= req_wdata[LANE_W-1:0];
                                 host_mem_addr_reg <= req_wdata[8 +: MEM_ADDR_BITS];
                             end else rsp_error <= 1'b1;
                         end
                         8'h48: begin // MEM_WDATA
-                            if (program_write_ready)
+                            if (config_ready)
                                 host_mem_wdata_reg <= req_wdata;
                             else rsp_error <= 1'b1;
                         end
                         8'h4C: begin // MEM_CMD: 1=read, 2=write (exact values)
-                            if (program_write_ready && ((req_wdata == 1) || (req_wdata == 2))) begin
+                            if (config_ready && ((req_wdata == 1) || (req_wdata == 2))) begin
                                 host_mem_valid <= 1'b1;
                                 host_mem_write <= (req_wdata == 2);
                             end else rsp_error <= 1'b1;
@@ -200,7 +205,7 @@ module opengpu_mmio #(
                 end else begin
                     case (req_addr)
                         8'h00: rsp_rdata <= 32'd0;
-                        8'h04: rsp_rdata <= {28'd0, program_write_ready, fault, done, busy};
+                        8'h04: rsp_rdata <= {28'd0, config_ready, fault, done && !start_pulse, launch_busy};
                         8'h08: rsp_rdata <= program_length_reg;
                         8'h0C: rsp_rdata <= program_addr_reg;
                         8'h10: rsp_rdata <= program_wdata_reg;
