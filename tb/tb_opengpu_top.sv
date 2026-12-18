@@ -128,6 +128,45 @@ module tb_opengpu_top;
         end
     endtask
 
+    task automatic check_sticky_fault(
+        input logic [3:0] expected_pc, input int older_instructions
+    );
+        timeout_count = 0;
+        while (!fault && !done && timeout_count < 200) begin
+            @(posedge clk);
+            #1;
+            timeout_count++;
+        end
+        if (!fault || done || busy || program_counter !== expected_pc)
+            $fatal(1, "Expected stopped fault at PC %0d, got PC=%0d", expected_pc, program_counter);
+        repeat (4) begin
+            if (retire_valid || hw_retired_count != older_instructions || hw_branch_taken_count != 0)
+                $fatal(1, "Fault at PC %0d changed retirement: valid=%b retired=%0d taken=%0d",
+                       expected_pc, retire_valid, hw_retired_count, hw_branch_taken_count);
+            @(posedge clk);
+            #1;
+        end
+    endtask
+
+    task automatic upload(input logic [3:0] addr, input logic [31:0] word);
+        @(negedge clk);
+        program_addr = addr;
+        program_wdata = word;
+        program_we = 1'b1;
+        @(negedge clk);
+        program_we = 1'b0;
+    endtask
+
+    task automatic exercise_fault_word(input logic [31:0] word);
+        @(negedge clk); rst_n = 1'b0;
+        @(negedge clk); rst_n = 1'b1;
+        program_length = 5'd2;
+        upload(4'd0, 32'h061f0001); // ADDI r3,r0,1 must still retire.
+        upload(4'd1, word);
+        launch();
+        check_sticky_fault(4'd1, 1);
+    endtask
+
     initial begin
         repeat (2) @(negedge clk);
         rst_n = 1'b1;
@@ -160,16 +199,12 @@ module tb_opengpu_top;
             preload(lane[2:0], 4'd2, (lane == 0) ? 32'd1 : 32'd10);
         end
         launch();
-        timeout_count = 0;
-        while (!fault && !done && timeout_count < 200) begin
-            @(posedge clk);
-            #1;
-            timeout_count++;
-        end
-        if (!fault) $fatal(1, "Expected sticky fault for divergent branch");
-        if (done || busy) $fatal(1, "Fault state must stop execution without done/busy");
-        if (program_counter !== 4'd8)
-            $fatal(1, "Divergent branch should fault at PC 8, got PC=%0d", program_counter);
+        if (!$test$plusargs("ONLY_TARGET") && !$test$plusargs("ONLY_ENCODING"))
+            check_sticky_fault(4'd8, 8);
+        if (!$test$plusargs("ONLY_DIVERGENCE") && !$test$plusargs("ONLY_ENCODING"))
+            exercise_fault_word(32'hc01d0000); // JUMP +0: target 2, outside the 2-word program.
+        if (!$test$plusargs("ONLY_DIVERGENCE") && !$test$plusargs("ONLY_TARGET"))
+            exercise_fault_word(32'he01d0000); // Reserved branch opcode 7.
 
         $display("PASS: OpenGPU immediate ALU, branch redirect, branch-not-taken, divergence fault, memory, masking and restart");
         $finish;

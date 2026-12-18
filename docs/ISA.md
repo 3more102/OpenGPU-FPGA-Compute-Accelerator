@@ -53,7 +53,7 @@ Branch opcodes: BEQ=0, BNE=1, BLT=2 (signed), BGE=3 (signed), BLTU=4 (unsigned),
 
 This phase implements only warp-uniform control flow. All active lanes must evaluate a branch predicate identically. If active lanes disagree, the top-level controller enters a sticky FAULT state and stops issuing instructions. Branches with no active lanes are treated as not taken. Divergence stacks, reconvergence, nested divergent control flow, interrupts, and exception recovery are not implemented. Invalid extended encodings and reserved branch opcode 7 also fault.
 
-Branches retire with rd=0 and zero data. Masked-off lanes do not participate in branch uniformity checks. The fault output remains asserted until reset.
+A successful branch retires with rd=0 and zero data. A faulting instruction does not retire, and a faulting branch does not increment the taken-branch counter. Masked-off lanes do not participate in branch uniformity checks. The fault output remains asserted until reset.
 
 ## Timing and limitations
 

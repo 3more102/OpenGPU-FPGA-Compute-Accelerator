@@ -51,6 +51,7 @@ module opengpu_top #(
     logic [ADDR_W:0] active_program_limit;
     logic issue_valid;
     logic issue_ready;
+    logic issue_fault;
     logic core_host_we;
     logic core_host_mem_valid;
     logic branch_valid;
@@ -65,6 +66,14 @@ module opengpu_top #(
     assign done = (state == DONE);
     assign fault = (state == FAULT);
     assign issue_valid = (state == RUN);
+    // Decode and branch predicates do not depend on issue_valid. A failed
+    // instruction must be observed by the controller but not accepted by
+    // the core's retirement path.
+    assign issue_fault = illegal_instruction ||
+                         (branch_valid && (branch_divergent ||
+                           (branch_taken && ((branch_target_calc < 0) ||
+                             (branch_target_calc >= $signed({1'b0, active_program_limit}))))));
+
     assign core_host_we = host_we && ((state == IDLE) || (state == DONE));
     assign core_host_mem_valid = host_mem_valid && ((state == IDLE) || (state == DONE));
     assign program_write_ready = rst_n && ((state == IDLE) || (state == DONE));
@@ -110,7 +119,7 @@ module opengpu_top #(
     opengpu_core #(
         .LANES(LANES), .WIDTH(WIDTH), .REGS(REGS), .MEM_ADDR_BITS(MEM_ADDR_BITS)
     ) core (
-        .clk(clk), .rst_n(rst_n), .issue_valid(issue_valid), .instruction(instruction),
+        .clk(clk), .rst_n(rst_n), .issue_valid(issue_valid && !issue_fault), .instruction(instruction),
         .exec_mask(exec_mask), .issue_ready(issue_ready), .host_we(core_host_we),
         .host_lane(host_lane), .host_rd(host_rd), .host_wdata(host_wdata),
         .host_mem_valid(core_host_mem_valid), .host_mem_write(host_mem_write),
@@ -140,7 +149,7 @@ module opengpu_top #(
             if (retire_valid)
                 retired_count <= retired_count + 1'b1;
             if (issue_valid && issue_ready && branch_valid && branch_taken &&
-                !branch_divergent && !illegal_instruction)
+                !issue_fault)
                 branch_taken_count <= branch_taken_count + 1'b1;
         end
     end
@@ -161,15 +170,10 @@ module opengpu_top #(
                 end
                 RUN: begin
                     if (issue_valid && issue_ready) begin
-                        if (illegal_instruction || (branch_valid && branch_divergent)) begin
+                        if (issue_fault) begin
                             state <= FAULT;
                         end else if (branch_valid && branch_taken) begin
-                            if ((branch_target_calc < 0) ||
-                                (branch_target_calc >= $signed({1'b0, active_program_limit}))) begin
-                                state <= FAULT;
-                            end else begin
-                                pc <= branch_target_calc[ADDR_W-1:0];
-                            end
+                            pc <= branch_target_calc[ADDR_W-1:0];
                         end else if (({1'b0, pc}) == (active_program_limit - 1'b1)) begin
                             state <= DRAIN;
                         end else begin
