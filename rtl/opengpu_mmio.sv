@@ -21,6 +21,8 @@ module opengpu_mmio #(
 );
     localparam int LANE_W = (LANES <= 1) ? 1 : $clog2(LANES);
 
+    localparam logic [32:0] PROGRAM_CAPACITY = 33'd1 << ADDR_W;
+
     // Word-addressed register map:
     // 0x00 CONTROL (W bit0=start), 0x04 STATUS (R),
     // 0x08 PROGRAM_LENGTH, 0x0C PROGRAM_ADDR, 0x10 PROGRAM_DATA,
@@ -129,12 +131,13 @@ module opengpu_mmio #(
                         end
                         8'h08: begin
                             if (program_write_ready)
-                                program_length_reg <= req_wdata[ADDR_W:0];
+                                program_length_reg <= ({1'b0, req_wdata} > PROGRAM_CAPACITY) ?
+                                                      PROGRAM_CAPACITY[ADDR_W:0] : req_wdata[ADDR_W:0];
                             else
                                 rsp_error <= 1'b1;
                         end
                         8'h0C: begin
-                            if (program_write_ready)
+                            if (program_write_ready && ({1'b0, req_wdata} < PROGRAM_CAPACITY))
                                 program_addr_reg <= req_wdata[ADDR_W-1:0];
                             else
                                 rsp_error <= 1'b1;

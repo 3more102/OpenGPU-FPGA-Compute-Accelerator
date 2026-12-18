@@ -29,8 +29,8 @@ All addresses are byte addresses and must be word-aligned. The bus accepts a req
 |---|---|---|
 | 0x00 | W/R | CONTROL: write bit 0 to start; reads return zero |
 | 0x04 | R | STATUS: bit 0 busy, bit 1 done, bit 2 fault, bit 3 program-write-ready |
-| 0x08 | R/W | PROGRAM_LENGTH; zero selects the compiled-in default |
-| 0x0C | R/W | PROGRAM_ADDR |
+| 0x08 | R/W | PROGRAM_LENGTH; zero selects the compiled-in default; values over RAM capacity clamp before narrowing |
+| 0x0C | R/W | PROGRAM_ADDR; values outside RAM capacity raise an error without changing the selector |
 | 0x10 | R/W | PROGRAM_DATA |
 | 0x14 | W/R | PROGRAM_CMD: write bit 0 to commit PROGRAM_DATA at PROGRAM_ADDR |
 | 0x18 | R/W | REG_SELECT: lane index in low bits, register index in bits 7:4 |

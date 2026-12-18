@@ -23,7 +23,7 @@ module tb_opengpu_mmio;
         .rsp_error(rsp_error)
     );
 
-    task automatic bus_write(input logic [7:0] address, input logic [31:0] value);
+    task automatic bus_write(input logic [7:0] address, input logic [31:0] value, input logic expect_error = 0);
         begin
             @(negedge clk);
             req_valid = 1'b1;
@@ -38,7 +38,7 @@ module tb_opengpu_mmio;
             req_valid = 1'b0;
             req_write = 1'b0;
             if (!rsp_valid) $fatal(1, "Write response was not held until ready");
-            if (rsp_error) $fatal(1, "MMIO write error at address %h data=%h", address, value);
+            if (rsp_error !== expect_error) $fatal(1, "MMIO write error at address %h data=%h expected=%b actual=%b", address, value, expect_error, rsp_error);
             rsp_ready = 1'b1;
             @(negedge clk);
             rsp_ready = 1'b0;
@@ -70,6 +70,22 @@ module tb_opengpu_mmio;
     initial begin
         repeat (2) @(negedge clk);
         rst_n = 1'b1;
+
+        // Full-width CSR inputs must not alias zero or another valid selector.
+        bus_write(8'h0C, 32'd15);
+        bus_write(8'h0C, 32'd16, 1'b1);
+        bus_write(8'h0C, 32'h8000_000f, 1'b1);
+        bus_read(8'h0C, read_value);
+        if (read_value != 15) $fatal(1, "Program address changed after rejected selector");
+        bus_write(8'h08, 32'd0);
+        bus_read(8'h08, read_value);
+        if (read_value != 0) $fatal(1, "Explicit default program length was lost");
+        bus_write(8'h08, 32'd32);
+        bus_read(8'h08, read_value);
+        if (read_value != 16) $fatal(1, "Oversized program length aliased: %0d", read_value);
+        bus_write(8'h08, 32'hffff_ffff);
+        bus_read(8'h08, read_value);
+        if (read_value != 16) $fatal(1, "Maximum program length did not clamp");
 
         // Upload a three-instruction kernel using only the bus register map.
         bus_write(8'h08, 32'd3);          // active program length
