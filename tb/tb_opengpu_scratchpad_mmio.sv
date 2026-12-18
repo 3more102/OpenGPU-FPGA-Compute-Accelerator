@@ -65,6 +65,37 @@ module tb_opengpu_scratchpad_mmio;
         end
     endtask
 
+    task automatic immediate_mem_read(input logic [31:0] expected);
+        int attempts;
+        begin
+            @(negedge clk);
+            rsp_ready = 1;
+            req_valid = 1;
+            req_write = 1;
+            req_addr = 8'h4C;
+            req_wdata = 1;
+            if (!req_ready) $fatal(1, "memory command was not ready");
+            @(posedge clk); #1;
+            if (!rsp_valid || rsp_error) $fatal(1, "memory command rejected");
+            @(negedge clk);
+            req_write = 0;
+            req_addr = 8'h50;
+            // Keep the dependent request asserted through any wait cycle.
+            attempts = 0;
+            @(posedge clk);
+            while (!req_ready && attempts < 4) begin
+                attempts++;
+                @(posedge clk);
+            end
+            if (!req_ready) $fatal(1, "dependent readback timed out");
+            #1;
+            if (!rsp_valid || rsp_error || rsp_rdata !== expected)
+                $fatal(1, "immediate scratchpad read got=%h expected=%h",rsp_rdata,expected);
+            @(negedge clk); req_valid = 0;
+            @(negedge clk); rsp_ready = 0;
+        end
+    endtask
+
     initial begin
         repeat (2) @(negedge clk);
         rst_n = 1'b1;
@@ -88,6 +119,11 @@ module tb_opengpu_scratchpad_mmio;
             if (value !== lane*17+5)
                 $fatal(1, "host preload/readback lane=%0d got=%h", lane, value);
         end
+
+        // Lane zero's previous registered value is 5. A dependent read
+        // issued at the next bus edge must return the newly selected word.
+        mem_select(0, 1);
+        immediate_mem_read(32'hBEEF0300);
 
         // Reject invalid command encoding before any kernel memory accesses.
         bus_req(1'b1, 8'h4C, 32'd3, 1'b1, value);
