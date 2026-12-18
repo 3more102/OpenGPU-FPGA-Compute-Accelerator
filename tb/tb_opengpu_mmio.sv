@@ -67,6 +67,31 @@ module tb_opengpu_mmio;
         end
     endtask
 
+    task automatic immediate_register_read(input logic [31:0] expected);
+        begin
+            @(negedge clk);
+            rsp_ready = 1;
+            req_valid = 1;
+            req_write = 1;
+            req_addr = 8'h20;
+            req_wdata = 1;
+            @(posedge clk);
+            if (!req_ready) $fatal(1, "register write command not ready");
+            #1;
+            if (!rsp_valid || rsp_error) $fatal(1, "register write command rejected");
+            @(negedge clk);
+            req_write = 0;
+            req_addr = 8'h30;
+            @(posedge clk);
+            if (!req_ready) $fatal(1, "register readback not ready");
+            #1;
+            if (!rsp_valid || rsp_error || rsp_rdata !== expected)
+                $fatal(1, "immediate register read got=%h expected=%h", rsp_rdata, expected);
+            @(negedge clk); req_valid = 0;
+            @(negedge clk); rsp_ready = 0;
+        end
+    endtask
+
     initial begin
         repeat (2) @(negedge clk);
         rst_n = 1'b1;
@@ -89,6 +114,14 @@ module tb_opengpu_mmio;
             bus_write(8'h1C, lane + 1);
             bus_write(8'h20, 32'd1);
         end
+
+        // Exercise host register dependency with no dead bus cycle.
+        bus_write(8'h18, (32'd6 << 4) | 3);
+        bus_write(8'h1C, 32'h12345678);
+        immediate_register_read(32'h12345678);
+        bus_write(8'h18, 32'd3); // lane 3, r0
+        bus_write(8'h1C, 32'hFFFFFFFF);
+        immediate_register_read(32'h00000000);
 
         bus_read(8'h08, read_value);
         if (read_value != 3) $fatal(1, "Program length readback=%0d expected=3", read_value);
