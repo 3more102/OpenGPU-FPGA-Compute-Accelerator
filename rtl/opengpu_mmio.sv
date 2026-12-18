@@ -224,7 +224,11 @@ module opengpu_mmio #(
                             else
                                 rsp_error <= 1'b1;
                         end
-                        8'h30: rsp_rdata <= host_rdata;
+                        // The host register write commits at this same edge.
+                        // Forward the staged value only for an accepted non-r0 write.
+                        8'h30: rsp_rdata <= (host_we && program_write_ready &&
+                                             selected_lane < LANES && selected_rd != 0) ?
+                                            host_wdata_reg : host_rdata;
                         8'h34: rsp_rdata <= program_counter;
                         8'h38: rsp_rdata <= cycle_count;
                         8'h3C: rsp_rdata <= retired_count;
