@@ -60,7 +60,11 @@ module opengpu_mmio #(
     logic [31:0] retired_count;
     logic [31:0] branch_taken_count;
 
-    assign req_ready = !rsp_valid || rsp_ready;
+    // A host read updates the bank register on this coming edge.
+    // Do not sample its old value for a readback at that same edge.
+    wire waiting_for_host_read = host_mem_valid && !host_mem_write &&
+        req_valid && !req_write && (req_addr == 8'h50);
+    assign req_ready = (!rsp_valid || rsp_ready) && !waiting_for_host_read;
 
     opengpu_top #(
         .LANES(LANES), .WIDTH(WIDTH), .REGS(REGS), .PROGRAM_WORDS(PROGRAM_WORDS),
